@@ -1,3 +1,4 @@
+#if canImport(Sparkle)
 import AppKit
 import Sparkle
 
@@ -49,3 +50,15 @@ final class Updater: NSObject, SPUUpdaterDelegate {
         return true   // we show it ourselves; Sparkle still installs on quit
     }
 }
+
+#else
+import Foundation
+@MainActor final class Updater {
+    static let shared = Updater()
+    weak var state: AppState?
+    var version: String { "0.1.5 Local" }
+    func start(state: AppState) { self.state = state }
+    func checkNow() { state?.showToast("Local build · automatic updates disabled") }
+    func restart() {}
+}
+#endif

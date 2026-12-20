@@ -12,13 +12,13 @@ if [ ! -f build/base.bin ]; then
   curl -fsSL https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin -o build/base.bin
 fi
 echo '465707469ff3a37a2b9b8d8f89f2f99de7299dac  build/base.bin' | shasum -c -
-swift build --disable-sandbox
-bin=$(swift build --disable-sandbox --show-bin-path)
+export POINT_LOCAL=1
+swift build --scratch-path .build-local --disable-sandbox
+bin=$(swift build --scratch-path .build-local --disable-sandbox --show-bin-path)
 app="build/Point and Yap Local.app"
 c="$app/Contents"
 mkdir -p "$c/MacOS" "$c/Resources" "$c/Frameworks"
 cp "$bin/PointAndYap" build/wbuild/bin/whisper-cli "$c/MacOS/"
-ditto --noextattr --norsrc "$bin/Sparkle.framework" "$c/Frameworks/Sparkle.framework"
 cp -R Resources/{Fonts,AppIcon.icns,Sounds,Welcome,skill} "$c/Resources/"
 cp build/base.bin "$c/Resources/"
 cp build/whisper/LICENSE "$c/Resources/Whisper-LICENSE"
@@ -26,7 +26,6 @@ cp LICENSE "$c/Resources/Point-LICENSE"
 sed -e 's/com.marcmaurer.pointandyap/local.pointandyap.feedback/' -e 's/>Point and Yap</>Point and Yap Local</g' Resources/Info.plist > "$c/Info.plist"
 plutil -replace CFBundleVersion -string "$(git rev-list --count HEAD)" "$c/Info.plist"
 git rev-parse HEAD > "$c/Resources/Revision"
-xattr -rd com.apple.FinderInfo "$c/Frameworks"
 codesign --force -s - "$c/MacOS/whisper-cli"
 codesign --force --entitlements Resources/PointAndYap.entitlements -s - "$app"
 codesign --verify --deep --strict "$app"
