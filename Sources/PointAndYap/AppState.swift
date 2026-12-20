@@ -38,6 +38,7 @@ final class AppState: ObservableObject {
     /// The coding agents found on this Mac, while the first-run question is open.
     @Published var askAgents: [String] = []
 
+    let feedback = Feedback()
     private var recorder: Recorder?
     var onRecordingChanged: ((Bool) -> Void)?
     /// The pill's frame in global top-left points: clicks there are not points.
@@ -68,10 +69,13 @@ final class AppState: ObservableObject {
         let r = Recorder()
         r.ignore = { [weak self] in self?.ownUI?() }
         do { try r.start() } catch {
+            NSApp.activate(ignoringOtherApps: true)
+            NSAlert(error: error).runModal()
             say("Couldn't start: \(error.localizedDescription)")
             return
         }
         recorder = r
+        feedback.start(r.audio.monitor)
         phase = .recording(Date())
         Sounds.play("start")
         onRecordingChanged?(true)
@@ -80,6 +84,7 @@ final class AppState: ObservableObject {
     /// Esc while recording: stop and keep nothing.
     func cancel() {
         guard case .recording = phase, let r = recorder else { return }
+        feedback.stop()
         recorder = nil
         r.cancel()
         phase = .idle
@@ -91,7 +96,7 @@ final class AppState: ObservableObject {
     /// Double Control: start when idle, stop while recording.
     func toggle() {
         switch phase {
-        case .idle: if allowed { start() } else { NSSound(named: "Basso")?.play() }
+        case .idle: if allowed { start() } else { NSApp.activate(ignoringOtherApps: true); NSApp.windows.first(where: { $0.canBecomeMain })?.makeKeyAndOrderFront(nil); say("Recording blocked. Check microphone, screen and accessibility access."); NSSound(named: "Basso")?.play() }
         case .recording: stop()
         case .processing: break
         }
@@ -99,6 +104,7 @@ final class AppState: ObservableObject {
 
     func stop() {
         guard case .recording = phase, let r = recorder else { return }
+        feedback.stop()
         recorder = nil
         phase = .processing
         onRecordingChanged?(false)
@@ -121,7 +127,7 @@ final class AppState: ObservableObject {
         let open = Items.all().filter { $0.status == "open" }.count
         let title = Items.items(in: dir, state: nil).items.first?.title ?? "a recording"
         return "New in Point and Yap: \"\(title)…\"\(open > 1 ? " (\(open) recordings to fix)" : "")\n"
-            + "Fix them all: the pointandyap MCP get_open_items, then mark_done each when it is fixed. "
+            + "Use pointandyap MCP get_session with id \(dir.lastPathComponent) and images=false first. Fix all open items via get_open_items (limit 1, images false), fetch crops via get_session as needed and mark_done each verified fix. Release blocked items and skip them. "
             + "Without the MCP: \(QueueCLI.binary) --items, and --done <id> --note \"what changed\"."
     }
 

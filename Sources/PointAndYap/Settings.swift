@@ -27,8 +27,8 @@ struct SettingsView: View {
     @AppStorage("connectAgents") private var connectAgents = false
     @AppStorage("locale") private var locale = ""
     @AppStorage("showNoSpeech") private var showNoSpeech = false
-    @State private var atLogin = SMAppService.mainApp.status == .enabled
-    @State private var agents = AgentInstall.status()
+    @LocalViewState private var atLogin = SMAppService.mainApp.status == .enabled
+    @LocalViewState private var agents = AgentInstall.status()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

@@ -172,7 +172,7 @@ struct AccessRows: View {
 struct SessionRowView: View {
     let row: SessionRow
     @ObservedObject var state: AppState
-    @State private var hover = false
+    @LocalViewState private var hover = false
 
     private static let time: DateFormatter = {
         let f = DateFormatter(); f.dateFormat = "d MMM, HH:mm"; return f
@@ -204,8 +204,9 @@ struct SessionRowView: View {
 
 /// The floating pill while recording: red dot, time, Stop.
 struct PillView: View {
+    @ObservedObject var feedback: Feedback
     @ObservedObject var state: AppState
-    @State private var pulse = false
+    @LocalViewState private var pulse = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -215,6 +216,15 @@ struct PillView: View {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 Text(elapsed(at: ctx.date)).font(.geistMono(13)).foregroundStyle(Ink.primary).frame(width: 40, alignment: .leading)
             }
+            HStack(spacing: 2) {
+                ForEach(0..<12, id: \.self) { i in
+                    Capsule().fill(i < feedback.level ? Color.green : Color.gray.opacity(0.25))
+                        .frame(width: 4, height: CGFloat(6 + i))
+                }
+            }.accessibilityLabel("Audio level \(feedback.level) of 12")
+            Text(feedback.message).font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(feedback.warning ? Color.red : Color.primary)
+                .frame(width: 158, alignment: .leading)
             Button(action: state.cancel) { Text("esc").font(.geist(11)).foregroundStyle(Ink.faint) }
                 .buttonStyle(.plain).help("Cancel and keep nothing")
             Button(action: state.stop) { Text("Stop  ") + Text("⌃⌃").font(.system(size: 11)).foregroundColor(Color(hex: 0x9A9DA4)) }.buttonStyle(SmallButton(dark: true))
@@ -253,3 +263,4 @@ struct StatusPill: View {
             .overlay(Capsule().strokeBorder(Color(hex: line), lineWidth: 1))
     }
 }
+typealias LocalViewState<Value> = SwiftUI.State<Value>

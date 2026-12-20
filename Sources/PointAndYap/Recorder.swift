@@ -5,7 +5,7 @@ import AppKit
 @MainActor
 final class Recorder {
     let dir: URL
-    private let audio = AudioRecorder()
+    let audio = AudioRecorder()
     private let t0 = Date()
     private var timer: Timer?
     private var samples: [Sample] = []

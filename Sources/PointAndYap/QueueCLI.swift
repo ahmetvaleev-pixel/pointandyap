@@ -24,5 +24,5 @@ enum QueueCLI {
         if !r.missing.isEmpty { print("Not changed: \(r.missing.joined(separator: ", "))"); exit(1) }
     }
 
-    static let binary = AgentInstall.binary
+    static let binary = "'" + (Bundle.main.executableURL?.path ?? AgentInstall.binary).replacingOccurrences(of: "'", with: "'\\''") + "'"
 }

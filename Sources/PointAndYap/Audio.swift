@@ -23,6 +23,7 @@ final class AudioRecorder {
         }
     }
 
+    let monitor = Monitor()
     private var unit: AudioUnit?
     private var buffer: AVAudioPCMBuffer?
     private var file: AVAudioFile?
@@ -97,7 +98,10 @@ final class AudioRecorder {
         guard let unit, let buffer, frames <= buffer.frameCapacity else { return noErr }
         buffer.frameLength = frames
         let status = AudioUnitRender(unit, flags, time, 1, frames, buffer.mutableAudioBufferList)
-        if status == noErr { try? file?.write(from: buffer) }
+        if status == noErr, let file {
+            do { try file.write(from: buffer); monitor.push(buffer) }
+            catch { monitor.fail() }
+        }
         return status
     }
 

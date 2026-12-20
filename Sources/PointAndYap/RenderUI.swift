@@ -32,7 +32,7 @@ enum RenderUI {
         let q = AppState(); q.askAgents = ["Claude Code", "Codex", "Cursor"]
         write(MainView(state: q), "agents.png", dir)
         let r = AppState(); r.phase = .recording(Date().addingTimeInterval(-14))
-        write(PillView(state: r).padding(20).background(Color(hex: 0xDADCE0)), "pill.png", dir)
+        write(PillView(feedback: r.feedback, state: r).padding(20).background(Color(hex: 0xDADCE0)), "pill.png", dir)
     }
 
     /// Through a hosting view in an offscreen window, so AppKit controls (switches, pickers, scroll views) draw too.
