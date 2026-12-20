@@ -1,5 +1,5 @@
 # Recording feedback for macOS
-Run `scripts/local.sh` with CMake, Git and Swift installed. Copy the resulting Point and Yap Local.app from build into ~/Applications. Quit the original GUI before starting the local one. Grant the new app microphone, screen recording and Accessibility permissions. Both apps use the same recordings. Automatic upstream updates are inactive at this location.
+Run `scripts/local.sh` with CMake, Git and Swift installed. It creates Point and Yap Local.app in ~/Applications. Set POINT_DEST to an empty staging directory for a new build. Quit the original GUI before starting the local one. Grant the new app microphone, screen recording and Accessibility permissions. Both apps use the same recordings. Automatic upstream updates are inactive at this location.
 
 Double Control starts and stops. Green bars measure audio written to disk. A red warning and the optional Basso sound indicate a missing signal, low volume, failed write or language problem. Five-second chunks are checked locally with multilingual Whisper Base. Private temporary WAVs are removed after each check. Language identification is approximate. Transcription still uses the configured Apple speech locale.
 

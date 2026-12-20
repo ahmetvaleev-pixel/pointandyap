@@ -15,7 +15,8 @@ echo '465707469ff3a37a2b9b8d8f89f2f99de7299dac  build/base.bin' | shasum -c -
 export POINT_LOCAL=1
 swift build --scratch-path .build-local --disable-sandbox
 bin=$(swift build --scratch-path .build-local --disable-sandbox --show-bin-path)
-app="build/Point and Yap Local.app"
+app="${POINT_DEST:-$HOME/Applications}/Point and Yap Local.app"
+if [ -e "$app" ]; then echo "Choose an empty staging directory with POINT_DEST"; exit 1; fi
 c="$app/Contents"
 mkdir -p "$c/MacOS" "$c/Resources" "$c/Frameworks"
 cp "$bin/PointAndYap" build/wbuild/bin/whisper-cli "$c/MacOS/"
