@@ -8,3 +8,9 @@ For OpenCode v2 with an existing mcp.servers configuration, back up ~/.config/op
 Smoke test with the bundled executable and `--check-audio clip.wav` using at least five seconds of audio. The diagnostic only prints a status.
 
 Choose a microphone above Start recording. The built-in microphone is the default. External selections persist across launches by Core Audio device UID. If a selected device disappears, reconnect it or pick another before recording. Input changes are locked during recording. The macOS default stays unchanged.
+
+## Keeping macOS permissions across local updates
+
+Build with `POINT_DEST="$(mktemp -d)" scripts/local.sh`. Quit the idle app and replace the copy in ~/Applications with the verified staged bundle. The signing step checks the designated requirement against the installed identity. Never re-sign the result ad hoc.
+
+This Mac uses a dedicated self-signed code-signing certificate. Keep the existing Signing directory in ~/Library/Application Support/PointAndYap private (0700). It contains rcodesign 0.29.0, cert.pem and the matching owner-only key.pem (0600). Keep the key out of source control and build artifacts. Only run trusted builds with access to it. Losing or rotating the key can require new grants. No system trust changes are needed. For a first installation on a different Mac, provision a separate local identity there before building. macOS can still request consent after system or privacy changes.
