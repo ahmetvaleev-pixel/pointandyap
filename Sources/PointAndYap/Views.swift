@@ -39,6 +39,8 @@ struct MainView: View {
                 WelcomeCard(state: state).padding(.bottom, 16)
             }
 
+            MicrophoneLabel(state: state, compact: false)
+                .padding(.bottom, 10)
             Button(action: state.start) {
                 HStack(spacing: 8) {
                     if state.phase == .processing {
@@ -203,34 +205,64 @@ struct SessionRowView: View {
 }
 
 /// The floating pill while recording: red dot, time, Stop.
+private struct MicrophoneLabel: View {
+    @ObservedObject var state: AppState
+    let compact: Bool
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let input = state.microphone
+            let closed = input?.lidClosed == true
+            let name = input?.name ?? "No microphone detected"
+            HStack(spacing: 7) {
+                Image(systemName: closed || input == nil ? "mic.slash.fill" : "mic.fill")
+                Text(name).lineLimit(1).truncationMode(.middle).help(name)
+                if closed {
+                    Text("Lid closed").fontWeight(.semibold).fixedSize()
+                }
+            }
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(closed || input == nil ? Ink.red : Ink.primary)
+            .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
+            .padding(.horizontal, 10).frame(height: compact ? 22 : 32)
+            .background(RoundedRectangle(cornerRadius: 8).fill(closed || input == nil ? Ink.red.opacity(0.08) : Ink.field))
+            .help(closed ? "Open the lid or choose an external microphone in Sound settings." : name)
+        }
+    }
+}
+
 struct PillView: View {
     @ObservedObject var feedback: Feedback
     @ObservedObject var state: AppState
     @LocalViewState private var pulse = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            Circle().fill(Ink.red).frame(width: 8, height: 8)
-                .opacity(pulse ? 0.35 : 1)
-                .animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: pulse)
-            TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                Text(elapsed(at: ctx.date)).font(.geistMono(13)).foregroundStyle(Ink.primary).frame(width: 40, alignment: .leading)
-            }
-            HStack(spacing: 2) {
-                ForEach(0..<12, id: \.self) { i in
-                    Capsule().fill(i < feedback.level ? Color.green : Color.gray.opacity(0.25))
-                        .frame(width: 4, height: CGFloat(6 + i))
+        VStack(spacing: 0) {
+            MicrophoneLabel(state: state, compact: true).padding(.horizontal, 6).padding(.top, 5)
+            HStack(spacing: 10) {
+                Circle().fill(Ink.red).frame(width: 8, height: 8)
+                    .opacity(pulse ? 0.35 : 1)
+                    .animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: pulse)
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    Text(elapsed(at: ctx.date)).font(.geistMono(13)).foregroundStyle(Ink.primary).frame(width: 40, alignment: .leading)
                 }
-            }.accessibilityLabel("Audio level \(feedback.level) of 12")
-            Text(feedback.message).font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(feedback.warning ? Color.red : Color.primary)
-                .frame(width: 158, alignment: .leading)
-            Button(action: state.cancel) { Text("esc").font(.geist(11)).foregroundStyle(Ink.faint) }
-                .buttonStyle(.plain).help("Cancel and keep nothing")
-            Button(action: state.stop) { Text("Stop  ") + Text("⌃⌃").font(.system(size: 11)).foregroundColor(Color(hex: 0x9A9DA4)) }.buttonStyle(SmallButton(dark: true))
+                HStack(spacing: 2) {
+                    ForEach(0..<12, id: \.self) { i in
+                        Capsule().fill(i < feedback.level ? Color.green : Color.gray.opacity(0.25))
+                            .frame(width: 4, height: CGFloat(6 + i))
+                    }
+                }.accessibilityLabel("Audio level \(feedback.level) of 12")
+                Text(feedback.message).font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(feedback.warning ? Color.red : Color.primary)
+                    .frame(width: 158, alignment: .leading)
+                Button(action: state.cancel) { Text("esc").font(.geist(11)).foregroundStyle(Ink.faint) }
+                    .buttonStyle(.plain).help("Cancel and keep nothing")
+                Button(action: state.stop) { Text("Stop  ") + Text("⌃⌃").font(.system(size: 11)).foregroundColor(Color(hex: 0x9A9DA4)) }.buttonStyle(SmallButton(dark: true))
+            }
+            .padding(.leading, 14).padding(.trailing, 6)
+            .frame(height: 40)
         }
-        .padding(.leading, 14).padding(.trailing, 6)
-        .frame(height: 40)
+        .frame(width: 465, height: 67)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Ink.line, lineWidth: 1))
         .onAppear { pulse = true }

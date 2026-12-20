@@ -40,6 +40,9 @@ final class AppState: ObservableObject {
 
     let feedback = Feedback()
     private var recorder: Recorder?
+    var microphone: AudioRecorder.Input? {
+        recorder?.audio.openedInput ?? AudioRecorder.recordingDevice().map(AudioRecorder.describe)
+    }
     var onRecordingChanged: ((Bool) -> Void)?
     /// The pill's frame in global top-left points: clicks there are not points.
     var ownUI: (() -> CGRect?)?

@@ -1,6 +1,7 @@
 import AudioToolbox
 import AVFoundation
 import CoreAudio
+import IOKit
 
 /// Records a microphone to a CAF file: the default input, unless that is Bluetooth (AirPods): then the Mac's built-in
 /// microphone. Opening a Bluetooth input switches the headset into its call mode for the whole recording (everything
@@ -24,6 +25,28 @@ final class AudioRecorder {
     }
 
     let monitor = Monitor()
+    private(set) var openedInput: Input?
+    struct Input {
+        let name: String
+        let builtIn: Bool
+        var lidClosed: Bool {
+            guard builtIn else { return false }
+            let root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
+            guard root != 0 else { return false }
+            defer { IOObjectRelease(root) }
+            return IORegistryEntryCreateCFProperty(root, "AppleClamshellState" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool == true
+        }
+    }
+
+    static func describe(_ id: AudioDeviceID) -> Input {
+        var property = address(kAudioObjectPropertyName)
+        var value: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout.size(ofValue: value))
+        let status = AudioObjectGetPropertyData(id, &property, 0, nil, &size, &value)
+        let name = status == noErr ? value?.takeRetainedValue() as String? : nil
+        return Input(name: name ?? "Unknown microphone", builtIn: transport(id) == kAudioDeviceTransportTypeBuiltIn)
+    }
+
     private var unit: AudioUnit?
     private var buffer: AVAudioPCMBuffer?
     private var file: AVAudioFile?
@@ -42,6 +65,7 @@ final class AudioRecorder {
         self.unit = unit
         do {
             try open(unit, device: device, to: url)
+            openedInput = Self.describe(device)
         } catch {
             stop()
             throw error
@@ -111,7 +135,6 @@ final class AudioRecorder {
     static func recordingDevice() -> AudioDeviceID? {
         guard let def = defaultInput() else { return nil }
         if let builtIn = builtInInsteadOfBluetooth(def) {
-            NSLog("pointandyap: default input is Bluetooth; recording from the built-in microphone")
             return builtIn
         }
         return def
