@@ -17,7 +17,7 @@ struct MainView: View {
             HStack(spacing: 10) {
                 AppTitle()
                 Spacer()
-                Button { state.showSettings = true } label: { Image(systemName: "gearshape").font(.system(size: 13)) }
+                Button { state.showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
                     .buttonStyle(SmallButton()).help("Settings (⌘,)")
             }
             .padding(.bottom, 20)
@@ -40,6 +40,13 @@ struct MainView: View {
                 WelcomeCard(state: state).padding(.bottom, 16)
             }
 
+            HStack {
+                Text("Microphone").font(.geist(15, .medium)).foregroundStyle(Ink.primary)
+                Spacer()
+                Toggle("Menu bar only", isOn: $state.menuOnly)
+                    .toggleStyle(.switch).controlSize(.small).font(.geist(14)).tint(Ink.accent)
+                    .help("Hide the Dock icon. Use the waveform in the menu bar to reopen.")
+            }.padding(.bottom, 8)
             MicrophoneLabel(state: state, compact: false)
                 .padding(.bottom, 10)
             Button(action: state.start) {
@@ -48,7 +55,7 @@ struct MainView: View {
                         ProgressView().controlSize(.small).tint(.white)
                         Text("Writing instructions…")
                     } else {
-                        Circle().fill(Ink.red).frame(width: 8, height: 8)
+                        Image(systemName: "waveform").font(.system(size: 18, weight: .semibold))
                         Text("Start recording")
                     }
                 }
@@ -57,24 +64,47 @@ struct MainView: View {
             .disabled(state.phase != .idle || !state.allowed)
             .opacity(state.allowed ? 1 : 0.4)
 
-            HStack(spacing: 4) {
-                Text(state.showWelcome ? "Or press Control twice. Rest the cursor on what you mean." : "Or press Control twice.")
-                    .font(.geist(12)).foregroundStyle(Ink.faint)
-                if !state.showWelcome {
-                    Button("How it works") { state.showWelcome = true }
-                        .buttonStyle(.plain).font(.geist(12)).foregroundStyle(Ink.muted).underline()
+            HStack {
+                Text("Press Control twice to start or stop").font(.geist(14)).foregroundStyle(Ink.muted)
+                Spacer()
+                Button(state.showWelcome ? "Hide tips" : "How it works") {
+                    if state.showWelcome { state.dismissWelcome() } else { state.showWelcome = true; recentExpanded = false }
+                }.buttonStyle(.plain).font(.geist(14, .medium)).foregroundStyle(Ink.accent)
+            }.padding(.top, 10)
+
+            if let latest = state.sessions.first, !state.showWelcome {
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack {
+                        Label("Latest recording", systemImage: "waveform").font(.geist(15, .semibold))
+                        Spacer()
+                        Text(latest.date.formatted(date: .abbreviated, time: .shortened)).font(.geist(13))
+                    }.foregroundStyle(Color(hex: 0x11655F))
+                    HStack(spacing: 8) {
+                        Button { state.copyAll(latest.dir) } label: {
+                            Label(state.copying ? "Copying…" : "Copy all", systemImage: "doc.on.doc")
+                        }.buttonStyle(SmallButton(dark: true))
+                        Button("Copy for agent") { state.copy(latest) }.buttonStyle(SmallButton())
+                        Button { state.open(latest) } label: {
+                            Label("Folder", systemImage: "folder")
+                        }.buttonStyle(SmallButton())
+                    }.disabled(state.phase != .idle || state.copying)
+                    Text("Paste the folder in Finder or the transcript and local links in a text editor.")
+                        .font(.geist(14)).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
                 }
+                .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 15).fill(Color(hex: 0xDFF8F2)))
+                .padding(.top, 18)
             }
-            .padding(.top, 10)
 
             let shown = state.sessions.filter { showNoSpeech || !$0.noSpeech }
             Button {
+                if state.showWelcome { state.dismissWelcome() }
                 recentExpanded.toggle()
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "list.bullet")
-                    Text("Recent recordings").font(.geist(13, .medium))
-                    Text(String(shown.count)).font(.geistMono(11))
+                    Text("Recent recordings").font(.geist(16, .medium))
+                    Text(String(shown.count)).font(.geistMono(13))
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Capsule().fill(Ink.field))
                     Spacer()
@@ -106,9 +136,9 @@ struct MainView: View {
             }
         }
         .padding(24)
-        .frame(width: 400, height: recentExpanded ? 590 : nil, alignment: .topLeading)
+        .frame(width: 480, height: recentExpanded ? min(720, (NSScreen.main?.visibleFrame.height ?? 800) - 16) : nil, alignment: .topLeading)
         .fixedSize(horizontal: false, vertical: true)
-        .background(Color.white)
+        .background(LinearGradient(colors: [Color(hex: 0xF1EFFF), .white], startPoint: .topLeading, endPoint: .center))
         .overlay(alignment: .bottom) {
             if let t = state.toast {
                 Text(t).font(.geist(13)).foregroundStyle(.white)
@@ -126,10 +156,10 @@ struct MainView: View {
 struct AppTitle: View {
     var body: some View {
         HStack(spacing: 10) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 30, height: 30)
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 42, height: 42)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Point and Yap").font(.geist(15, .medium)).foregroundStyle(Ink.primary)
-                Text("Show, don't type.").font(.geist(12)).foregroundStyle(Ink.muted)
+                Text("Point and Yap").font(.geist(22, .semibold)).foregroundStyle(Ink.primary)
+                Text("Point, talk and share.").font(.geist(15)).foregroundStyle(Ink.muted)
             }
         }
     }
@@ -147,7 +177,7 @@ struct AgentsQuestion: View {
                 .padding(.top, 6).padding(.bottom, 16)
             VStack(spacing: 0) {
                 ForEach(state.askAgents, id: \.self) { name in
-                    HStack { Text(name).font(.geist(13)).foregroundStyle(Ink.primary); Spacer() }.frame(height: 40)
+                    HStack { Text(name).font(.geist(15)).foregroundStyle(Ink.primary); Spacer() }.frame(height: 40)
                     if name != state.askAgents.last { Divider().overlay(Ink.line) }
                 }
             }
@@ -181,7 +211,7 @@ struct AccessRows: View {
 
     private func row(_ name: String, ok: Bool, action: @escaping () -> Void) -> some View {
         HStack {
-            Text(name).font(.geist(13)).foregroundStyle(Ink.primary)
+            Text(name).font(.geist(15)).foregroundStyle(Ink.primary)
             Spacer()
             if ok {
                 Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Ink.muted)
@@ -196,33 +226,29 @@ struct AccessRows: View {
 struct SessionRowView: View {
     let row: SessionRow
     @ObservedObject var state: AppState
-    @LocalViewState private var hover = false
+
 
     private static let time: DateFormatter = {
         let f = DateFormatter(); f.dateFormat = "d MMM, HH:mm"; return f
     }()
 
     var body: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.title).font(.geist(13)).foregroundStyle(Ink.primary).lineLimit(1)
-                Text("\(Self.time.string(from: row.date)) · \(row.duration) s")
-                    .font(.geist(11)).foregroundStyle(Ink.muted)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text(row.title).font(.geist(15, .medium)).foregroundStyle(Ink.primary).lineLimit(1)
+                Spacer()
+                StatusPill(status: row.status, by: row.by)
             }
-            Spacer(minLength: 8)
-            if !hover { StatusPill(status: row.status, by: row.by) }
-            if hover {
-                Button { state.open(row) } label: { Image(systemName: "folder") }.buttonStyle(SmallButton()).help("Open the folder")
+            Text("\(Self.time.string(from: row.date)) · \(row.duration) s").font(.geist(13)).foregroundStyle(Ink.muted)
+            HStack(spacing: 6) {
+                Button("Copy all") { state.copyAll(row.dir) }.buttonStyle(SmallButton(dark: true))
+                Button("Copy for agent") { state.copy(row) }.buttonStyle(SmallButton())
+                Button("Folder") { state.open(row) }.buttonStyle(SmallButton())
                 if !row.status.isEmpty {
-                    Button(row.status == "done" ? "Reopen" : "Done") { state.toggleDone(row) }.buttonStyle(SmallButton(dark: row.status != "done"))
+                    Button(row.status == "done" ? "Reopen" : "Done") { state.toggleDone(row) }.buttonStyle(SmallButton())
                 }
-            }
-        }
-        .frame(height: 50)
-        .contentShape(Rectangle())
-        .onHover { hover = $0 }
-        .onTapGesture { state.copy(row) }
-        .help(row.note.map { "Note: \($0)" } ?? "Click to copy it for an agent")
+            }.disabled(state.phase != .idle || state.copying)
+        }.padding(.vertical, 10).help(row.note ?? "Recording details")
     }
 }
 
@@ -245,10 +271,10 @@ private struct MicrophoneLabel: View {
                     Text("Lid closed").fontWeight(.semibold).fixedSize()
                 }
             }
-            .font(.system(size: 12, weight: .medium))
+            .font(.system(size: compact ? 13 : 16, weight: .medium))
             .foregroundStyle(closed || input == nil ? Ink.red : Ink.primary)
             .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
-            .padding(.horizontal, 10).frame(height: compact ? 22 : 32)
+            .padding(.horizontal, 10).frame(height: compact ? 22 : 38)
             .background(RoundedRectangle(cornerRadius: 8).fill(closed || input == nil ? Ink.red.opacity(0.08) : Ink.field))
             .help(closed ? "Open the lid or select an external microphone." : name)
             if compact {

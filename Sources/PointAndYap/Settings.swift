@@ -43,8 +43,11 @@ struct SettingsView: View {
             }
             .padding(.bottom, 4)
 
+            ScrollView { VStack(alignment: .leading, spacing: 0) {
             section("Recording")
             group {
+                toggle("Copy all after recording", "Off keeps the short agent prompt", $state.autoFullCopy)
+                line
                 toggle("Sounds", "A soft sound at start and when it is copied", $sounds)
                 line
                 toggle("Control twice", "Starts and stops a recording from any app", $doubleControl)
@@ -52,21 +55,21 @@ struct SettingsView: View {
                 toggle("Esc cancels", "Stops and moves the recording to the Trash", $escCancels)
                 line
                 HStack {
-                    Text("Show recordings without speech").font(.geist(13)).foregroundStyle(Ink.primary)
+                    Text("Show recordings without speech").font(.geist(15)).foregroundStyle(Ink.primary)
                     Spacer()
                     Toggle("", isOn: $showNoSpeech).labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }.frame(height: 40)
                 line
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Speech language").font(.geist(13)).foregroundStyle(Ink.primary)
-                        Text("Transcribed on this Mac").font(.geist(11)).foregroundStyle(Ink.muted)
+                        Text("Speech language").font(.geist(15)).foregroundStyle(Ink.primary)
+                        Text("Transcribed on this Mac").font(.geist(13)).foregroundStyle(Ink.muted)
                     }
                     Spacer()
                     Picker("", selection: $locale) {
                         ForEach(Prefs.languages, id: \.id) { Text($0.name).tag($0.id) }
                     }.labelsHidden().frame(width: 150)
-                }.frame(height: 46)
+                }.frame(height: 52)
             }
 
             section("Coding agents")
@@ -75,7 +78,7 @@ struct SettingsView: View {
                 line
                 HStack {
                     Text(agents.isEmpty ? "No agents found" : agents.map { "\($0.name) \($0.on ? "✓" : "–")" }.joined(separator: "   "))
-                        .font(.geist(12)).foregroundStyle(Ink.muted).lineLimit(1)
+                        .font(.geist(14)).foregroundStyle(Ink.muted).lineLimit(1)
                     Spacer()
                     Button("Connect now") {
                         DispatchQueue.global(qos: .userInitiated).async {
@@ -89,8 +92,10 @@ struct SettingsView: View {
 
             section("General")
             group {
+                toggle("Menu bar only", "Hide the Dock icon and use the waveform menu", $state.menuOnly)
+                line
                 HStack {
-                    Text("Open at login").font(.geist(13)).foregroundStyle(Ink.primary)
+                    Text("Open at login").font(.geist(15)).foregroundStyle(Ink.primary)
                     Spacer()
                     Toggle("", isOn: $atLogin).labelsHidden().toggleStyle(.switch).controlSize(.small)
                         .onChange(of: atLogin) { _, on in
@@ -100,28 +105,28 @@ struct SettingsView: View {
                 }.frame(height: 40)
                 line
                 HStack {
-                    Text("Version \(Updater.shared.version)").font(.geist(13)).foregroundStyle(Ink.primary)
+                    Text("Version \(Updater.shared.version)").font(.geist(15)).foregroundStyle(Ink.primary)
                     Spacer()
                     Button("Check for updates") { Updater.shared.checkNow() }.buttonStyle(SmallButton())
                 }.frame(height: 40)
                 line
                 HStack {
-                    Text("Recordings").font(.geist(13)).foregroundStyle(Ink.primary)
+                    Text("Recordings").font(.geist(15)).foregroundStyle(Ink.primary)
                     Spacer()
                     Button("Show in Finder") { NSWorkspace.shared.open(Paths.root) }.buttonStyle(SmallButton())
                 }.frame(height: 40)
             }
-            Spacer(minLength: 0)
+            } }.tint(Ink.accent)
         }
         .padding(24)
-        .frame(width: 400, height: 590, alignment: .topLeading)
+        .frame(width: 480, height: min(680, (NSScreen.main?.visibleFrame.height ?? 800) - 16), alignment: .topLeading)
         .background(Color.white)
     }
 
     private var line: some View { Divider().overlay(Ink.line) }
 
     private func section(_ t: String) -> some View {
-        Text(t).font(.geist(11, .medium)).foregroundStyle(Ink.faint).tracking(0.6).padding(.top, 8).padding(.bottom, 6)
+        Text(t).font(.geist(13, .medium)).foregroundStyle(Ink.faint).tracking(0.6).padding(.top, 8).padding(.bottom, 6)
     }
 
     private func group<C: View>(@ViewBuilder _ c: () -> C) -> some View {
@@ -131,11 +136,11 @@ struct SettingsView: View {
     private func toggle(_ title: String, _ sub: String, _ on: Binding<Bool>) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.geist(13)).foregroundStyle(Ink.primary)
-                Text(sub).font(.geist(11)).foregroundStyle(Ink.muted)
+                Text(title).font(.geist(15)).foregroundStyle(Ink.primary)
+                Text(sub).font(.geist(13)).foregroundStyle(Ink.muted)
             }
             Spacer()
             Toggle("", isOn: on).labelsHidden().toggleStyle(.switch).controlSize(.small)
-        }.frame(height: 46)
+        }.frame(height: 52)
     }
 }

@@ -19,6 +19,16 @@ struct SessionRow: Identifiable, Equatable {
 final class AppState: ObservableObject {
     enum Phase: Equatable { case idle, recording(Date), processing }
 
+    @Published var copying = false
+    @Published var autoFullCopy = UserDefaults.standard.bool(forKey: "autoFullCopy") {
+        didSet { UserDefaults.standard.set(autoFullCopy, forKey: "autoFullCopy") }
+    }
+    @Published var menuOnly = UserDefaults.standard.object(forKey: "menuOnly") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(menuOnly, forKey: "menuOnly")
+            NSApp.setActivationPolicy(menuOnly ? .accessory : .regular)
+        }
+    }
     @Published var phase: Phase = .idle
     @Published var sessions: [SessionRow] = []
     @Published var toast: String?
@@ -94,7 +104,6 @@ final class AppState: ObservableObject {
         phase = .idle
         onRecordingChanged?(false)
         if Prefs.sounds { NSSound(named: "Pop")?.play() }
-        loadSessions()
     }
 
     /// Double Control: start when idle, stop while recording.
@@ -114,23 +123,19 @@ final class AppState: ObservableObject {
         onRecordingChanged?(false)
         Task {
             let dir = await r.stop()
-            loadSessions()
-            // The short pointer goes on the clipboard as soon as the timeline exists; the MCP and the folder fill in after.
-            _ = await Process.run(dir: dir, onTimeline: { [weak self] in
-                self?.copyPointer(dir)
-                Sounds.play("done")
-                self?.say("Copied. Paste it into your agent")
-            })
+            _ = await Process.run(dir: dir)
             phase = .idle
-            loadSessions()
+            if NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) { loadSessions() }
+            if autoFullCopy { copyAll(dir) }
+            else { copyPointer(dir); say("Copied for your agent") }
+            Sounds.play("done")
         }
     }
 
     /// Two lines an agent can act on: what is new, and how to get it.
     static func pointer(_ dir: URL) -> String {
-        let open = Items.all().filter { $0.status == "open" }.count
         let title = Items.items(in: dir, state: nil).items.first?.title ?? "a recording"
-        return "New in Point and Yap: \"\(title)…\"\(open > 1 ? " (\(open) recordings to fix)" : "")\n"
+        return "New in Point and Yap: \"\(title)…\"\n"
             + "Use pointandyap MCP get_session with id \(dir.lastPathComponent) and images=false first. Fix all open items via get_open_items (limit 1, images false), fetch crops via get_session as needed and mark_done each verified fix. Release blocked items and skip them. "
             + "Without the MCP: \(QueueCLI.binary) --items, and --done <id> --note \"what changed\"."
     }
@@ -165,7 +170,7 @@ final class AppState: ObservableObject {
     func open(_ row: SessionRow) { NSWorkspace.shared.open(row.dir) }
 
     private func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
+        NSPasteboard.general.prepareForNewContents(with: .currentHostOnly)
         NSPasteboard.general.setString(text, forType: .string)
     }
 
@@ -181,10 +186,16 @@ final class AppState: ObservableObject {
         let dirs = ((try? fm.contentsOfDirectory(at: Paths.root, includingPropertiesForKeys: nil)) ?? [])
             .filter(\.hasDirectoryPath).sorted { $0.lastPathComponent > $1.lastPathComponent }
         // The newest 20 with speech, and the ones without speech between them (hidden unless Settings shows them).
+        struct Summary: Decodable {
+            struct Point: Decodable {}
+            let started: Date
+            let duration: Double
+            let points: [Point]
+        }
         var rows: [SessionRow] = []
         for row in dirs.lazy.compactMap({ dir -> SessionRow? in
             guard let data = try? Data(contentsOf: dir.appendingPathComponent("events.json")),
-                  let e = try? JSONDecoder.iso.decode(SessionEvents.self, from: data) else { return nil }
+                  let e = try? JSONDecoder.iso.decode(Summary.self, from: data) else { return nil }
             var title = "No speech"
             if let w = try? Data(contentsOf: dir.appendingPathComponent("transcript.json")),
                let words = try? JSONDecoder().decode([Word].self, from: w), !words.isEmpty {
@@ -192,14 +203,47 @@ final class AppState: ObservableObject {
             } else if self.phase == .processing {
                 title = "Processing…"
             }
-            let item = Items.items(in: dir, state: Items.readState(dir)).items.first
+            let item = Items.readState(dir)?.items["1"]
+            var status = item?.status ?? (title == "No speech" ? "" : "open")
+            if let item, status == "taken" || status == "in_progress" {
+                status = Date().timeIntervalSince(item.at) > Items.lease ? "open" : "in_progress"
+            }
             return SessionRow(dir: dir, date: e.started, duration: Int(e.duration.rounded()), points: e.points.count,
-                              title: title, status: item?.status ?? "", by: item?.by, note: item?.note,
+                              title: title, status: status, by: item?.by, note: item?.note,
                               noSpeech: title == "No speech")
         }) {
             rows.append(row)
             if rows.filter({ !$0.noSpeech }).count == 20 { break }
         }
-        sessions = rows
+        if sessions != rows { sessions = rows }
+    }
+}
+
+extension AppState {
+    func copyAll(_ dir: URL) {
+        guard phase == .idle, !copying else { return }
+        copying = true
+        let change = NSPasteboard.general.changeCount
+        Task {
+            defer { copying = false }
+            do {
+                let text = try await Task.detached(priority: .userInitiated) {
+                    try RecordingCopy.markdown(dir)
+                }.value
+                guard change == NSPasteboard.general.changeCount, phase == .idle else {
+                    say("Clipboard changed. Try Copy all again.")
+                    return
+                }
+                guard RecordingCopy.write(text, dir: dir) else { throw CocoaError(.fileWriteUnknown) }
+                say("Copied transcript and recording folder")
+            } catch {
+                say("Couldn’t copy this recording. Check its folder.")
+                NSSound.beep()
+            }
+        }
+    }
+
+    func latestComplete() -> URL? {
+        Items.sessionDirs().last
     }
 }

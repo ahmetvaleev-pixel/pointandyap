@@ -38,22 +38,100 @@ struct Main {
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
-        app.setActivationPolicy(.regular)
+        app.setActivationPolicy((d.object(forKey: "menuOnly") as? Bool ?? true) ? .accessory : .regular)
         app.run()
     }
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private let state = AppState()
+    private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private var window: NSWindow!
+    private func mount() {
+        if !(window.contentView is NSHostingView<MainView>) { window.contentView = NSHostingView(rootView: MainView(state: state)) }
+    }
+
+    private func releaseMain() {
+        window.contentView = nil
+        state.sessions = []
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        releaseMain()
+        state.showSettings = false
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if state.phase != .idle || state.copying { NSSound.beep(); return .terminateCancel }
+        return .terminateNow
+    }
+
+    @objc private func showMain() {
+        guard state.activeInput == nil else { pill.orderFrontRegardless(); return }
+        state.showSettings = false
+        state.refreshAccess()
+        state.loadSessions()
+        mount()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc private func toggleCapture() {
+        state.refreshAccess()
+        if state.phase == .idle && !state.allowed { showMain(); return }
+        state.toggle()
+    }
+
+    @objc private func toggleDock() { state.menuOnly.toggle() }
+    @objc private func copyLatest() {
+        if let dir = state.latestComplete() { state.copyAll(dir) }
+    }
+    @objc private func revealFolder() { NSWorkspace.shared.open(Paths.root) }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        menu.autoenablesItems = false
+        func add(_ title: String, _ symbol: String, _ selector: Selector, enabled: Bool = true) {
+            let item = menu.addItem(withTitle: title, action: selector, keyEquivalent: "")
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            item.target = self
+            item.isEnabled = enabled
+        }
+        let idle = state.phase == .idle
+        let live = state.activeInput != nil
+        add("Open Point and Yap", "macwindow", #selector(showMain))
+        add(live ? "Stop recording" : idle ? "Start recording" : "Processing…",
+            live ? "stop.circle" : "record.circle", #selector(toggleCapture), enabled: live || idle)
+        add(state.copying ? "Copying…" : "Copy all from latest", "doc.on.doc", #selector(copyLatest),
+            enabled: idle && !state.copying && state.latestComplete() != nil)
+        add("Recordings in Finder", "folder", #selector(revealFolder))
+        menu.addItem(.separator())
+        add(state.menuOnly ? "Show in Dock" : "Hide from Dock", "dock.rectangle", #selector(toggleDock))
+        add("Settings…", "gearshape", #selector(openSettings), enabled: idle)
+        menu.addItem(.separator())
+        add("Quit Point and Yap", "power", #selector(quitByUser), enabled: idle && !state.copying)
+    }
+
+    private func updateIcon(_ live: Bool) {
+        status.button?.image = NSImage(systemSymbolName: live ? "record.circle.fill" : "waveform.circle",
+                                           accessibilityDescription: "Point and Yap")
+        status.button?.contentTintColor = live ? .systemRed : nil
+        status.button?.toolTip = live ? "Point and Yap · Recording" : "Point and Yap"
+    }
     private var pill: NSPanel!
     private var previousApp: NSRunningApplication?
     private var doubleControl: DoubleControl?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         NSApp.mainMenu = makeMenu()
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 590),
+        let tray = NSMenu()
+        tray.delegate = self
+        status.menu = tray
+        updateIcon(false)
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 530),
                           styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -77,10 +155,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         pill.sharingType = .none                  // never in a screenshot
         pill.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         pill.appearance = NSAppearance(named: .aqua)
-        let host = NSHostingView(rootView: PillView(feedback: state.feedback, state: state))
-        host.frame = NSRect(x: 0, y: 0, width: 465, height: 67)
-        pill.contentView = host
-
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in
             let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             MainActor.assumeIsolated { if let app, app != .current { self?.previousApp = app } }
@@ -92,12 +166,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if AgentInstall.needsAsking() { state.askAgents = AgentInstall.status().map(\.name) }
             else { DispatchQueue.global(qos: .utility).async { AgentInstall.run() } }
         }
-        // Agents mark items done from their own processes: read the states again while the window shows.
-        Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { if let self, self.window.isVisible, self.state.phase == .idle { self.state.loadSessions() } }
-        }
         state.refreshAccess()
-        doubleControl = DoubleControl(fire: { [weak self] in if Prefs.doubleControl { self?.state.toggle() } },
+        doubleControl = DoubleControl(fire: { [weak self] in if Prefs.doubleControl { self?.toggleCapture() } },
                                       escape: { [weak self] in if Prefs.escCancels { self?.state.cancel() } })
         state.loadSessions()
         Updater.shared.start(state: state)
@@ -105,17 +175,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    func applicationDidBecomeActive(_ note: Notification) { state.refreshAccess(); state.loadSessions() }
+    func applicationDidBecomeActive(_ note: Notification) { state.refreshAccess(); if window?.isVisible == true { state.loadSessions() } }
 
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
         if case .recording = state.phase { return false }
-        window.makeKeyAndOrderFront(nil)
+        showMain()
         return true
     }
 
     private func recording(_ on: Bool) {
+        updateIcon(on)
         if on {
+            let host = NSHostingView(rootView: PillView(feedback: state.feedback, state: state))
+            host.frame = NSRect(x: 0, y: 0, width: 465, height: 67)
+            pill.contentView = host
             window.orderOut(nil)
+            releaseMain()
             let screen = NSScreen.main ?? NSScreen.screens[0]
             let f = screen.visibleFrame
             pill.setFrameOrigin(NSPoint(x: f.midX - 232, y: f.maxY - 79))
@@ -123,8 +198,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // Hand the screen back to the app that was in front before Point and Yap.
             previousApp?.activate()
         } else {
-            // Stay out of the way: the session is in the list and on the clipboard; the Dock icon opens the window.
+            // Discard the animated meter when there is no active recording.
             pill.orderOut(nil)
+            pill.contentView = nil
         }
     }
 
@@ -145,6 +221,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func openSettings() {
+        guard state.phase == .idle else { return }
+        mount()
+        state.loadSessions()
         state.showSettings = true
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
