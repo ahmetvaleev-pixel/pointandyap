@@ -38,8 +38,8 @@ final class Recorder {
         return CGPoint(x: p.x, y: h - p.y)
     }
 
-    func start() throws {
-        try audio.start(to: dir.appendingPathComponent("audio.caf"))
+    func start(uid: String) throws {
+        try audio.start(to: dir.appendingPathComponent("audio.caf"), uid: uid)
         anchor = Self.cursor()
         takeFrame(reason: "start", at: anchor)
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in

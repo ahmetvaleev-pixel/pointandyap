@@ -40,9 +40,10 @@ final class AppState: ObservableObject {
 
     let feedback = Feedback()
     private var recorder: Recorder?
-    var microphone: AudioRecorder.Input? {
-        recorder?.audio.openedInput ?? AudioRecorder.recordingDevice().map(AudioRecorder.describe)
+    @Published var microphoneUID = UserDefaults.standard.string(forKey: "microphoneUID") ?? "" {
+        didSet { UserDefaults.standard.set(microphoneUID, forKey: "microphoneUID") }
     }
+    var activeInput: AudioRecorder.Input? { recorder?.audio.openedInput }
     var onRecordingChanged: ((Bool) -> Void)?
     /// The pill's frame in global top-left points: clicks there are not points.
     var ownUI: (() -> CGRect?)?
@@ -71,7 +72,7 @@ final class AppState: ObservableObject {
         guard phase == .idle else { return }
         let r = Recorder()
         r.ignore = { [weak self] in self?.ownUI?() }
-        do { try r.start() } catch {
+        do { try r.start(uid: microphoneUID) } catch {
             NSApp.activate(ignoringOtherApps: true)
             NSAlert(error: error).runModal()
             say("Couldn't start: \(error.localizedDescription)")

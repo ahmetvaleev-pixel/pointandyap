@@ -3,10 +3,8 @@ import AVFoundation
 import CoreAudio
 import IOKit
 
-/// Records a microphone to a CAF file: the default input, unless that is Bluetooth (AirPods): then the Mac's built-in
-/// microphone. Opening a Bluetooth input switches the headset into its call mode for the whole recording (everything
-/// it plays sounds worse) and back when it stops, and that switch cut off the done sound.
-///
+/// Record the selected device without changing the system input. Bluetooth
+/// microphones may switch their headsets into call mode during capture.
 /// The microphone is opened through an input-only audio unit bound to that one device before it is initialized, and
 /// disposed when the recording stops. AVAudioEngine's input node (up to 0.1.3) joined the default input and output in a
 /// default-device aggregate as soon as it was read, before the built-in microphone was set on it; macOS kept that
@@ -18,7 +16,7 @@ final class AudioRecorder {
         case audioUnit(String, OSStatus)
         var errorDescription: String? {
             switch self {
-            case .noMicrophone: return "No microphone"
+            case .noMicrophone: return "Microphone unavailable. Choose another input in Point and Yap."
             case .audioUnit(let step, let status): return "The microphone did not open (\(step), \(status))"
             }
         }
@@ -26,7 +24,9 @@ final class AudioRecorder {
 
     let monitor = Monitor()
     private(set) var openedInput: Input?
-    struct Input {
+    struct Input: Identifiable {
+        let id: AudioDeviceID
+        let uid: String
         let name: String
         let builtIn: Bool
         var lidClosed: Bool {
@@ -38,13 +38,31 @@ final class AudioRecorder {
         }
     }
 
-    static func describe(_ id: AudioDeviceID) -> Input {
-        var property = address(kAudioObjectPropertyName)
+    private static func string(_ id: AudioDeviceID, _ selector: AudioObjectPropertySelector) -> String? {
+        var property = address(selector)
         var value: Unmanaged<CFString>?
         var size = UInt32(MemoryLayout.size(ofValue: value))
         let status = AudioObjectGetPropertyData(id, &property, 0, nil, &size, &value)
-        let name = status == noErr ? value?.takeRetainedValue() as String? : nil
-        return Input(name: name ?? "Unknown microphone", builtIn: transport(id) == kAudioDeviceTransportTypeBuiltIn)
+        return status == noErr ? value?.takeRetainedValue() as String? : nil
+    }
+
+    static func inputs() -> [Input] {
+        devices().filter(hasInput).compactMap { id in
+            guard let uid = string(id, kAudioDevicePropertyDeviceUID), !uid.isEmpty else { return nil }
+            let name = string(id, kAudioObjectPropertyName)
+            return Input(id: id, uid: uid, name: name ?? "Unknown microphone", builtIn: transport(id) == kAudioDeviceTransportTypeBuiltIn)
+        }.sorted { a, b in
+            if a.builtIn != b.builtIn { return a.builtIn }
+            return a.name.localizedStandardCompare(b.name) == .orderedAscending
+        }
+    }
+
+    static func selected(_ inputs: [Input], uid: String) -> Input? {
+        // Never silently substitute another device for a disconnected selection.
+        if !uid.isEmpty { return inputs.first { $0.uid == uid } }
+        if let internalMic = inputs.first(where: { $0.builtIn }) { return internalMic }
+        let fallback = defaultInput()
+        return inputs.first { $0.id == fallback } ?? inputs.first
     }
 
     private var unit: AudioUnit?
@@ -55,8 +73,9 @@ final class AudioRecorder {
         await AVCaptureDevice.requestAccess(for: .audio)
     }
 
-    func start(to url: URL) throws {
-        guard let device = Self.recordingDevice() else { throw Failure.noMicrophone }
+    func start(to url: URL, uid: String) throws {
+        guard let input = Self.selected(Self.inputs(), uid: uid) else { throw Failure.noMicrophone }
+        let device = input.id
         var desc = AudioComponentDescription(componentType: kAudioUnitType_Output, componentSubType: kAudioUnitSubType_HALOutput,
                                              componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0)
         var made: AudioUnit?
@@ -65,7 +84,7 @@ final class AudioRecorder {
         self.unit = unit
         do {
             try open(unit, device: device, to: url)
-            openedInput = Self.describe(device)
+            openedInput = input
         } catch {
             stop()
             throw error
@@ -130,25 +149,6 @@ final class AudioRecorder {
     }
 
     // MARK: Devices
-
-    /// The device a recording opens: the built-in microphone when the default input is Bluetooth, else the default input.
-    static func recordingDevice() -> AudioDeviceID? {
-        guard let def = defaultInput() else { return nil }
-        if let builtIn = builtInInsteadOfBluetooth(def) {
-            return builtIn
-        }
-        return def
-    }
-
-    /// The built-in microphone when `def` is a Bluetooth device, else nil (record from the default).
-    static func builtInInsteadOfBluetooth(_ def: AudioDeviceID) -> AudioDeviceID? {
-        guard transport(def).map(isBluetooth) == true else { return nil }
-        return devices().first { transport($0) == kAudioDeviceTransportTypeBuiltIn && hasInput($0) }
-    }
-
-    static func isBluetooth(_ t: UInt32) -> Bool {
-        t == kAudioDeviceTransportTypeBluetooth || t == kAudioDeviceTransportTypeBluetoothLE
-    }
 
     private static func address(_ selector: AudioObjectPropertySelector,
                                 _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {

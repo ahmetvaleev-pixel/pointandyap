@@ -6,3 +6,5 @@ Double Control starts and stops. Green bars measure audio written to disk. A red
 For OpenCode v2 with an existing mcp.servers configuration, back up ~/.config/opencode/opencode.json before running `python3 scripts/opencode-local.py`. This changes the pointandyap server to use a shared local process, fixed working directory and explicit session directory. Check with `opencode mcp list`. Restore the backup to revert.
 
 Smoke test with the bundled executable and `--check-audio clip.wav` using at least five seconds of audio. The diagnostic only prints a status.
+
+Choose a microphone above Start recording. The built-in microphone is the default. External selections persist across launches by Core Audio device UID. If a selected device disappears, reconnect it or pick another before recording. Input changes are locked during recording. The macOS default stays unchanged.

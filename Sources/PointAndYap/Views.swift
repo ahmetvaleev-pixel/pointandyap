@@ -211,12 +211,14 @@ private struct MicrophoneLabel: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
-            let input = state.microphone
+            let inputs = compact ? [] : AudioRecorder.inputs()
+            let input = state.activeInput ?? AudioRecorder.selected(inputs, uid: state.microphoneUID)
             let closed = input?.lidClosed == true
-            let name = input?.name ?? "No microphone detected"
-            HStack(spacing: 7) {
+            let name = input?.name ?? (inputs.isEmpty ? "No microphone detected" : "Mic unavailable · choose another")
+            let label = HStack(spacing: 7) {
                 Image(systemName: closed || input == nil ? "mic.slash.fill" : "mic.fill")
                 Text(name).lineLimit(1).truncationMode(.middle).help(name)
+                if !compact { Spacer(minLength: 0) }
                 if closed {
                     Text("Lid closed").fontWeight(.semibold).fixedSize()
                 }
@@ -226,7 +228,32 @@ private struct MicrophoneLabel: View {
             .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
             .padding(.horizontal, 10).frame(height: compact ? 22 : 32)
             .background(RoundedRectangle(cornerRadius: 8).fill(closed || input == nil ? Ink.red.opacity(0.08) : Ink.field))
-            .help(closed ? "Open the lid or choose an external microphone in Sound settings." : name)
+            .help(closed ? "Open the lid or select an external microphone." : name)
+            if compact {
+                label
+            } else {
+                Menu {
+                    if inputs.isEmpty { Text("No inputs available") }
+                    ForEach(inputs) { device in
+                        Button {
+                            state.microphoneUID = device.builtIn ? "" : device.uid
+                        } label: {
+                            let title = device.name + (device.builtIn ? " (Default)" : "")
+                            if device.id == input?.id {
+                                Label(title, systemImage: "checkmark")
+                            } else {
+                                Text(title)
+                            }
+                        }
+                    }
+                } label: {
+                    label
+                }
+                .menuStyle(.borderlessButton)
+                .disabled(state.phase != .idle)
+                .accessibilityLabel("Microphone")
+                .accessibilityValue(name)
+            }
         }
     }
 }
