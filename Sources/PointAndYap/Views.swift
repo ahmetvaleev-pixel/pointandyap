@@ -84,11 +84,9 @@ struct MainView: View {
                             Label(state.copying ? "Copying…" : "Copy all", systemImage: "doc.on.doc")
                         }.buttonStyle(SmallButton(dark: true))
                         Button("Copy for agent") { state.copy(latest) }.buttonStyle(SmallButton())
-                        Button { state.open(latest) } label: {
-                            Label("Folder", systemImage: "folder")
-                        }.buttonStyle(SmallButton())
+                        RecordingFolder(row: latest, state: state)
                     }.disabled(state.phase != .idle || state.copying)
-                    Text("Paste the folder in Finder or the transcript and local links in a text editor.")
+                    Text("Paste into OpenCode to attach the transcript and images. For audio and raw data, choose Folder → Copy folder.")
                         .font(.geist(14)).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(14).frame(maxWidth: .infinity, alignment: .leading)
@@ -223,6 +221,17 @@ struct AccessRows: View {
     }
 }
 
+private struct RecordingFolder: View {
+    let row: SessionRow
+    @ObservedObject var state: AppState
+    var body: some View {
+        Menu("Folder") {
+            Button("Open in Finder") { state.open(row) }
+            Button("Copy folder") { state.copyAll(row.dir, folder: true) }
+        }.fixedSize()
+    }
+}
+
 struct SessionRowView: View {
     let row: SessionRow
     @ObservedObject var state: AppState
@@ -243,7 +252,7 @@ struct SessionRowView: View {
             HStack(spacing: 6) {
                 Button("Copy all") { state.copyAll(row.dir) }.buttonStyle(SmallButton(dark: true))
                 Button("Copy for agent") { state.copy(row) }.buttonStyle(SmallButton())
-                Button("Folder") { state.open(row) }.buttonStyle(SmallButton())
+                RecordingFolder(row: row, state: state)
                 if !row.status.isEmpty {
                     Button(row.status == "done" ? "Reopen" : "Done") { state.toggleDone(row) }.buttonStyle(SmallButton())
                 }

@@ -220,22 +220,22 @@ final class AppState: ObservableObject {
 }
 
 extension AppState {
-    func copyAll(_ dir: URL) {
+    func copyAll(_ dir: URL, folder: Bool = false) {
         guard phase == .idle, !copying else { return }
         copying = true
         let change = NSPasteboard.general.changeCount
         Task {
             defer { copying = false }
             do {
-                let text = try await Task.detached(priority: .userInitiated) {
-                    try RecordingCopy.markdown(dir)
+                let payload = try await Task.detached(priority: .userInitiated) {
+                    try RecordingCopy.prepare(dir)
                 }.value
                 guard change == NSPasteboard.general.changeCount, phase == .idle else {
                     say("Clipboard changed. Try Copy all again.")
                     return
                 }
-                guard RecordingCopy.write(text, dir: dir) else { throw CocoaError(.fileWriteUnknown) }
-                say("Copied transcript and recording folder")
+                guard RecordingCopy.write(payload.text, files: folder ? [dir] : payload.files) else { throw CocoaError(.fileWriteUnknown) }
+                say(folder ? "Copied recording folder" : "Copied transcript and \(payload.files.count - 1) images")
             } catch {
                 say("Couldn’t copy this recording. Check its folder.")
                 NSSound.beep()
