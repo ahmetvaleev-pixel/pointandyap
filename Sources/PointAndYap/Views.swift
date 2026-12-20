@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MainView: View {
     @ObservedObject var state: AppState
+    @LocalViewState private var recentExpanded = false
     @AppStorage("showNoSpeech") private var showNoSpeech = false
 
     var body: some View {
@@ -66,26 +67,47 @@ struct MainView: View {
             }
             .padding(.top, 10)
 
-            Text("Recent").font(.geist(11, .medium)).foregroundStyle(Ink.faint).tracking(0.6)
-                .padding(.top, 26).padding(.bottom, 6)
-
             let shown = state.sessions.filter { showNoSpeech || !$0.noSpeech }
-            if shown.isEmpty {
-                Text("Nothing recorded yet").font(.geist(13)).foregroundStyle(Ink.muted).padding(.vertical, 10)
-                Spacer(minLength: 0)
-            } else {
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(shown) { row in
-                            SessionRowView(row: row, state: state)
-                            if row != shown.last { Divider().overlay(Ink.line) }
+            Button {
+                recentExpanded.toggle()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "list.bullet")
+                    Text("Recent recordings").font(.geist(13, .medium))
+                    Text(String(shown.count)).font(.geistMono(11))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Capsule().fill(Ink.field))
+                    Spacer()
+                    Image(systemName: recentExpanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .foregroundStyle(Ink.muted)
+                .frame(height: 30)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(recentExpanded ? "Expanded" : "Collapsed")
+            .padding(.top, 16)
+
+            if recentExpanded {
+                if shown.isEmpty {
+                    Text("Nothing recorded yet").font(.geist(13)).foregroundStyle(Ink.muted).padding(.vertical, 10)
+                    Spacer(minLength: 0)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(shown) { row in
+                                SessionRowView(row: row, state: state)
+                                if row != shown.last { Divider().overlay(Ink.line) }
+                            }
                         }
                     }
                 }
             }
         }
         .padding(24)
-        .frame(width: 400, height: 590, alignment: .topLeading)
+        .frame(width: 400, height: recentExpanded ? 590 : nil, alignment: .topLeading)
+        .fixedSize(horizontal: false, vertical: true)
         .background(Color.white)
         .overlay(alignment: .bottom) {
             if let t = state.toast {
