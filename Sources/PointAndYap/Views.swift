@@ -86,7 +86,7 @@ struct MainView: View {
                         Button("Copy for agent") { state.copy(latest) }.buttonStyle(SmallButton())
                         RecordingFolder(row: latest, state: state)
                     }.disabled(state.phase != .idle || state.copying)
-                    Text("Paste into OpenCode to attach the transcript and images. For audio and raw data, choose Folder → Copy folder.")
+                    Text("Remote OpenCode? In Folder, copy and paste images, then the transcript into the same message. Send once.")
                         .font(.geist(14)).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(14).frame(maxWidth: .infinity, alignment: .leading)
@@ -227,8 +227,50 @@ private struct RecordingFolder: View {
     var body: some View {
         Menu("Folder") {
             Button("Open in Finder") { state.open(row) }
+            Section("Remote OpenCode") {
+                Button("1. Copy images") { copyRemote(images: true) }
+                Button("2. Copy transcript") { copyRemote(images: false) }
+            }
             Button("Copy folder") { state.copyAll(row.dir, folder: true) }
         }.fixedSize()
+    }
+
+    @MainActor private func copyRemote(images: Bool) {
+        guard !state.copying, state.phase == .idle else { return }
+        let dir = row.dir
+        let board = NSPasteboard.general
+        let generation = board.changeCount
+        state.copying = true
+        Task { @MainActor in
+            defer { state.copying = false }
+            do {
+                let payload = try await Task.detached(priority: .userInitiated) {
+                    try RecordingCopy.prepare(dir)
+                }.value
+                guard state.phase == .idle, board.changeCount == generation else {
+                    state.showToast("Clipboard or recording changed. Try again.")
+                    return
+                }
+                if images {
+                    let files = payload.files.filter { $0.lastPathComponent != "session.md" }
+                    guard !files.isEmpty else { state.showToast("No images to copy"); return }
+                    board.prepareForNewContents(with: .currentHostOnly)
+                    guard board.writeObjects(files.map { $0 as NSURL }) else { throw CocoaError(.fileWriteUnknown) }
+                    state.showToast("Copied \(files.count) images")
+                } else {
+                    guard let start = payload.text.range(of: "\n## Transcript\n"),
+                          let end = payload.text.range(of: "\n## Sources\n", range: start.upperBound..<payload.text.endIndex)
+                    else { state.showToast("Transcript unavailable"); return }
+                    let text = payload.text[start.upperBound..<end.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !text.isEmpty else { state.showToast("No speech to copy"); return }
+                    board.prepareForNewContents(with: .currentHostOnly)
+                    guard board.setString("Transcript:\n" + text, forType: .string) else { throw CocoaError(.fileWriteUnknown) }
+                    state.showToast("Copied transcript as text")
+                }
+            } catch {
+                state.showToast("Couldn’t copy this recording")
+            }
+        }
     }
 }
 
